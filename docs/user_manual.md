@@ -26,6 +26,9 @@ Before each flight, verify:
    - Power on the drone
    - Connect computer to drone's WiFi network
    - Launch software: `python main.py`
+   - For a drone at a different IPv4 address, use e.g.
+     `python main.py --drone-ip 192.168.10.1` instead of editing the config;
+     this override is ignored in simulator mode
    - Click "Connect" button
    - Wait for "Connected" status
 
