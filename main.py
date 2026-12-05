@@ -5,6 +5,7 @@ Main application entry point for controlling WiFi RC drones
 """
 
 import argparse
+import ipaddress
 import sys
 import os
 import logging
@@ -20,12 +21,35 @@ from config.settings import load_config
 SIM_ENV_VAR = "KOMPAS_SIMULATOR"
 
 
+def ipv4_address(value: str) -> str:
+    """Validate and return an IPv4 address for the --drone-ip option."""
+    try:
+        return str(ipaddress.IPv4Address(value))
+    except ipaddress.AddressValueError:
+        raise argparse.ArgumentTypeError(f"invalid IPv4 address: {value!r}") from None
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description="KOMPAS ground station")
     parser.add_argument("--sim", action="store_true",
                         help="Flight Simulator Mode: fly a simulated drone on this machine")
     parser.add_argument("--config", help="Path to a config YAML (overrides KOMPAS_CONFIG)")
+    parser.add_argument("--drone-ip", type=ipv4_address,
+                        help="Override network.drone_ip for this run (ignored in simulator mode)")
     return parser.parse_args()
+
+
+def apply_drone_ip_override(config, drone_ip, sim_mode: bool) -> None:
+    """Apply a real-drone CLI address without writing it to the config file."""
+    if drone_ip is None:
+        return
+    if sim_mode:
+        logging.getLogger(__name__).info(
+            "Ignoring --drone-ip %s in simulator mode; the simulator uses 127.0.0.1",
+            drone_ip,
+        )
+        return
+    config.setdefault("network", {})["drone_ip"] = drone_ip
 
 
 def simulator_requested(args, config) -> bool:
@@ -73,7 +97,10 @@ def main():
         config = load_config(args.config)
         logger.info("Configuration loaded successfully")
         
-        if simulator_requested(args, config):
+        sim_mode = simulator_requested(args, config)
+        apply_drone_ip_override(config, args.drone_ip, sim_mode)
+
+        if sim_mode:
             sim_drone = start_simulator(config)
             logger.warning("FLIGHT SIMULATOR MODE - no real aircraft is being controlled")
         

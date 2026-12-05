@@ -55,7 +55,13 @@ python main.py --sim
 
 # Fly a real drone: join the drone's WiFi network, then
 python main.py
+
+# Override the drone address for this run, for a Tello-style drone:
+python main.py --drone-ip 192.168.10.1
 ```
+
+`--drone-ip` overrides `network.drone_ip` in memory without editing the config
+file. It is ignored in simulator mode, which always uses `127.0.0.1`.
 
 Settings live in [`config/drone_config.yaml`](config/drone_config.yaml).
 Every value is optional and falls back to a built-in default. The app refuses
