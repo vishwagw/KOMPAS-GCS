@@ -514,12 +514,25 @@ class DroneControllerGUI:
     def open_video_window(self):
         """Open video window"""
         try:
-            self.video_window = VideoWindow(self.root, self.config)
+            self.video_window = VideoWindow(
+                self.root, self.config,
+                on_stream_state_change=self._on_video_stream_state_change)
             self.video_window.create_video_window()
             self.log_message("Video window opened")
         except Exception as e:
             self.log_message(f"Failed to open video window: {e}")
             self.logger.error(f"Video window error: {e}")
+
+    def _on_video_stream_state_change(self, streaming: bool):
+        """Keep the main window's video label in sync with the camera window.
+
+        Called by the VideoWindow whenever its own Start/Stop button starts
+        or stops the stream, so the label is correct whichever button was
+        used. Runs on the UI thread (all VideoWindow button handlers do).
+        """
+        if self.video_status_var is not None:
+            self.video_status_var.set(
+                "Video: Active with HUD" if streaming else "Video: Stopped")
 
     def start_video_with_hud(self):
         """Start video streaming with HUD overlay"""

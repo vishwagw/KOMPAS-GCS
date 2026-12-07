@@ -18,18 +18,22 @@ from communication.video_stream import VideoStream, HUDOverlay
 class VideoWindow:
     """Video display window with HUD overlay"""
     
-    def __init__(self, parent, config: Dict[str, Any]):
+    def __init__(self, parent, config: Dict[str, Any], on_stream_state_change=None):
         """
         Initialize video window
-        
+
         Args:
             parent: Parent tkinter window
             config: Configuration dictionary
+            on_stream_state_change: Optional callback called with True when
+                the stream starts and False when it stops or fails to start,
+                so the main window can keep its video status label in sync
+                whichever button starts or stops the video.
         """
         self.parent = parent
         self.config = config
         self.logger = logging.getLogger(__name__)
-        
+        self.on_stream_state_change = on_stream_state_change
         # Video components
         self.video_stream: Optional[VideoStream] = None
         self.hud_overlay = HUDOverlay()
@@ -184,6 +188,18 @@ class VideoWindow:
         else:
             self.start_video_stream()
     
+    def _notify_stream_state_change(self, streaming: bool):
+        """Tell the main window the stream started or stopped, if it asked.
+
+        A failing listener must never break starting/stopping the stream.
+        """
+        if self.on_stream_state_change is None:
+            return
+        try:
+            self.on_stream_state_change(streaming)
+        except Exception as e:
+            self.logger.error(f"Stream state callback failed: {e}")
+
     def start_video_stream(self):
         """Start video stream"""
         if not self.video_stream:
@@ -202,12 +218,15 @@ class VideoWindow:
                 self.display_thread.start()
                 
                 self.logger.info("Video stream started")
+                self._notify_stream_state_change(True)
             else:
                 self.status_var.set("Video: Failed to start")
-                
+                self._notify_stream_state_change(False)
+
         except Exception as e:
             self.logger.error(f"Error starting video stream: {e}")
             self.status_var.set(f"Video: Error - {e}")
+            self._notify_stream_state_change(False)
     
     def stop_video_stream(self):
         """Stop video stream"""
@@ -238,6 +257,7 @@ class VideoWindow:
             self.video_label.config(image='', text="No Video Signal")
         
         self.logger.info("Video stream stopped")
+        self._notify_stream_state_change(False)
     
     def _display_loop(self):
         """Main display loop for video frames"""
