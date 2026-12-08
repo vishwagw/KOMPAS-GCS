@@ -89,6 +89,7 @@ class VideoWindowCallbackTests(unittest.TestCase):
         self.assertFalse(win.video_stream.is_streaming)
 
 
+@needs_display
 class MainWindowVideoStatusTests(unittest.TestCase):
     """End to end through the real GUI: camera-window button -> main label."""
 
