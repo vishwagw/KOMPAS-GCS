@@ -1,0 +1,16 @@
+# Local checks that run on `git commit`. Setup: see "Development setup" in CONTRIBUTING.md.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    # Keep this version in sync with the ruff pin in .github/workflows/tests.yml.
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+      # mixed-line-ending is left out for now: 16 existing files mix LF and CRLF, so it
+      # would block every commit that touches them, and --fix=lf would rewrite whole
+      # files. Add it (with --fix=lf) once line endings are normalised with .gitattributes.

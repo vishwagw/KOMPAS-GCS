@@ -22,9 +22,15 @@ cd KOMPAS-autonomy
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt pytest
 python -m pytest           # all tests run without hardware
-pip install ruff && ruff check .   # lint; CI runs the same check
+pip install "ruff==0.17.8" && ruff check .   # lint; CI runs the same check, same version
+pip install pre-commit && pre-commit install   # optional: run the checks on every commit
 python main.py --sim       # try your change in the simulator
 ```
+
+`pre-commit install` makes git run ruff, a YAML check, a leftover-merge-conflict check and an
+end-of-file fixer on the files you commit, so problems show up before you push. Run
+`pre-commit run --all-files` to check everything. If you change the ruff version, change it in
+`.pre-commit-config.yaml` and in `.github/workflows/tests.yml` together.
 
 ## Pull requests
 
