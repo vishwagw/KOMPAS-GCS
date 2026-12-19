@@ -146,6 +146,83 @@ class TestSimPhysics(unittest.TestCase):
         self.assertEqual(fly(self.drone, "height?"), "0dm")
 
 
+class TestFlakyLink(unittest.TestCase):
+    """telemetry_loss_pct / command_latency_ms, without sockets."""
+
+    def test_defaults_leave_the_link_clean(self):
+        clean = SimulatedDrone(seed=3)
+        reference = SimulatedDrone(seed=3)
+        fly(clean, "command")
+        fly(reference, "command")
+        for _ in range(200):
+            self.assertFalse(clean._state_packet_lost())
+        # No RNG draws with loss at 0, so seeded telemetry is unchanged
+        self.assertEqual([clean.telemetry_string() for _ in range(20)],
+                         [reference.telemetry_string() for _ in range(20)])
+
+    def test_loss_is_seeded_and_close_to_the_setting(self):
+        first = SimulatedDrone(seed=7, telemetry_loss_pct=50)
+        second = SimulatedDrone(seed=7, telemetry_loss_pct=50)
+        drops = [first._state_packet_lost() for _ in range(2000)]
+        self.assertEqual(drops, [second._state_packet_lost() for _ in range(2000)])
+        self.assertAlmostEqual(sum(drops) / len(drops), 0.5, delta=0.05)
+
+        always = SimulatedDrone(seed=7, telemetry_loss_pct=100)
+        self.assertTrue(all(always._state_packet_lost() for _ in range(100)))
+
+    def test_eighty_percent_loss_starves_the_telemetry_rate(self):
+        # At the default 10 Hz, 80% loss leaves about 2 Hz on average, which is
+        # the default preflight.min_telemetry_rate_hz.
+        drone = SimulatedDrone(seed=11, telemetry_loss_pct=80)
+        delivered = sum(not drone._state_packet_lost() for _ in range(10 * 120))  # 120 s at 10 Hz
+        self.assertAlmostEqual(delivered / 120, 2.0, delta=0.3)
+
+    def test_invalid_settings_are_rejected(self):
+        with self.assertRaises(ValueError):
+            SimulatedDrone(telemetry_loss_pct=101)
+        with self.assertRaises(ValueError):
+            SimulatedDrone(telemetry_loss_pct=-1)
+        with self.assertRaises(ValueError):
+            SimulatedDrone(command_latency_ms=-5)
+
+
+class TestFlakyLinkOverUDP(unittest.TestCase):
+    """Packet loss and command latency through real sockets."""
+
+    def test_half_loss_halves_received_telemetry(self):
+        from communication.wifi_connection import DroneConnection
+
+        state_port = free_udp_port()
+        drone = SimulatedDrone(command_port=0, state_port=state_port, video_enabled=False,
+                               telemetry_rate_hz=20, seed=1, telemetry_loss_pct=50).start()
+        self.addCleanup(drone.stop)
+        connection = DroneConnection("127.0.0.1", drone.command_port, state_port)
+        self.addCleanup(connection.disconnect)
+        received = []
+        connection.set_telemetry_callback(received.append)
+        self.assertTrue(connection.connect())
+        time.sleep(3.0)
+
+        attempted = drone.packets_sent + drone.packets_dropped
+        self.assertGreaterEqual(attempted, 30)
+        # A clean link would deliver every attempted packet; this one about half.
+        self.assertGreater(len(received) / attempted, 0.35)
+        self.assertLess(len(received) / attempted, 0.65)
+
+    def test_latency_delays_command_replies(self):
+        drone = SimulatedDrone(command_port=0, state_port=free_udp_port(), video_enabled=False,
+                               seed=1, command_latency_ms=300).start()
+        self.addCleanup(drone.stop)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(5.0)
+            started = time.monotonic()
+            sock.sendto(b"command", ("127.0.0.1", drone.command_port))
+            reply, _ = sock.recvfrom(1024)
+            elapsed = time.monotonic() - started
+        self.assertEqual(reply, b"ok")
+        self.assertGreaterEqual(elapsed, 0.3)
+
+
 class TestTelemetryParserTelloFormat(unittest.TestCase):
 
     def test_temph_is_not_read_as_altitude(self):

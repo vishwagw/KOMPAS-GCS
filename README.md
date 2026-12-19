@@ -92,6 +92,13 @@ window title, an orange banner and a "SIMULATED FEED" watermark make it
 impossible to mistake for a real flight. Tune it under `simulator:` in the
 config (for example `start_battery: 25` to rehearse low-battery handling).
 
+Real WiFi links rarely fail outright; they lose some packets and delay others.
+To rehearse that, set `telemetry_loss_pct` (0-100, the share of state packets
+silently dropped) and `command_latency_ms` (extra delay before the simulator
+handles each command) under `simulator:`, or pass `--loss PCT` and
+`--latency MS` to `run_simulator.py`. Both default to 0, a clean link. The
+loss uses the simulator's seeded random generator, so test runs repeat.
+
 You can also enable it with `simulator.enabled: true` in the config or
 `KOMPAS_SIMULATOR=1`. To run the simulated drone on its own, for a ground
 station on another machine: `python run_simulator.py --bind 0.0.0.0`.

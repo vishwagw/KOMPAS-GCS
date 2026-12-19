@@ -74,6 +74,8 @@ def start_simulator(config):
         start_battery=sim["start_battery"],
         battery_drain_per_min=sim["battery_drain_per_min"],
         command_watchdog_s=sim["command_watchdog_s"],
+        telemetry_loss_pct=sim["telemetry_loss_pct"],
+        command_latency_ms=sim["command_latency_ms"],
     ).start()
 
     # In-memory only: the config file on disk keeps the real drone's address.

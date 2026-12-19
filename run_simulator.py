@@ -23,6 +23,19 @@ from config.settings import load_config  # noqa: E402
 from simulator import SimulatedDrone     # noqa: E402
 
 
+def _ranged(lo: float, hi: float):
+    """argparse type: a number between lo and hi, inclusive."""
+    def parse(text: str) -> float:
+        try:
+            value = float(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+        if not lo <= value <= hi:
+            raise argparse.ArgumentTypeError(f"must be between {lo:g} and {hi:g}, got {text}")
+        return value
+    return parse
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bind", default="127.0.0.1",
@@ -30,6 +43,10 @@ def main():
     parser.add_argument("--config", help="config YAML to take ports and simulator settings from")
     parser.add_argument("--battery", type=float, help="starting battery %% (overrides config)")
     parser.add_argument("--no-video", action="store_true", help="don't stream simulated video")
+    parser.add_argument("--loss", type=_ranged(0, 100), metavar="PCT",
+                        help="drop this %% of state packets, to rehearse a flaky link (overrides config)")
+    parser.add_argument("--latency", type=_ranged(0, 5000), metavar="MS",
+                        help="delay each command by this many ms before handling it (overrides config)")
     parser.add_argument("-v", "--verbose", action="store_true", help="log every command")
     args = parser.parse_args()
 
@@ -49,6 +66,8 @@ def main():
         start_battery=args.battery if args.battery is not None else sim["start_battery"],
         battery_drain_per_min=sim["battery_drain_per_min"],
         command_watchdog_s=sim["command_watchdog_s"],
+        telemetry_loss_pct=args.loss if args.loss is not None else sim["telemetry_loss_pct"],
+        command_latency_ms=args.latency if args.latency is not None else sim["command_latency_ms"],
     ).start()
 
     print("Simulated drone running. Ctrl+C to stop.")

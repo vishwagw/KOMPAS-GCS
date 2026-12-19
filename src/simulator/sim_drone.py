@@ -136,7 +136,9 @@ class SimulatedDrone:
                  battery_drain_per_min: float = 7.0,
                  command_watchdog_s: float = 15.0,
                  time_scale: float = 1.0,
-                 seed: Optional[int] = None):
+                 seed: Optional[int] = None,
+                 telemetry_loss_pct: float = 0.0,
+                 command_latency_ms: float = 0.0):
         self.bind_host = bind_host
         self.command_port = command_port
         self.state_port = state_port
@@ -147,6 +149,14 @@ class SimulatedDrone:
         self.battery_drain_per_min = battery_drain_per_min
         self.command_watchdog_s = command_watchdog_s
         self.time_scale = time_scale
+        if not 0.0 <= telemetry_loss_pct <= 100.0:
+            raise ValueError(f"telemetry_loss_pct must be between 0 and 100, got {telemetry_loss_pct}")
+        if command_latency_ms < 0:
+            raise ValueError(f"command_latency_ms must not be negative, got {command_latency_ms}")
+        # Flaky-link rehearsal: drop this % of state packets, and delay each
+        # command by this many milliseconds (wall-clock) before handling it.
+        self.telemetry_loss_pct = float(telemetry_loss_pct)
+        self.command_latency_ms = float(command_latency_ms)
 
         self.state = SimState(battery=float(start_battery))
         self._rng = random.Random(seed)
@@ -172,6 +182,7 @@ class SimulatedDrone:
         self._cmd_sock: Optional[socket.socket] = None
         self._out_sock: Optional[socket.socket] = None
         self.packets_sent = 0
+        self.packets_dropped = 0   # state packets withheld by telemetry_loss_pct
         self.frames_sent = 0
 
     # ------------------------------------------------------------------ run
@@ -226,6 +237,12 @@ class SimulatedDrone:
             command = data.decode("utf-8", errors="replace").strip()
             if not command or not self.link_up or self.drop_commands:
                 continue
+            if self.command_latency_ms > 0:
+                # Blocks this loop, so later commands queue up behind it as
+                # they would behind a slow link.
+                time.sleep(self.command_latency_ms / 1000.0)
+                if not self._running:
+                    break
             self.command_log.append(command)
             reply = self.handle_command(command, addr)
             if reply is not None:
@@ -583,8 +600,22 @@ class SimulatedDrone:
             self.state.battery = float(_clamp(percent, 0.0, 100.0))
         logger.warning("SIM: battery set to %.0f%%", percent)
 
+    def _state_packet_lost(self) -> bool:
+        """Decide whether to silently drop the next state packet.
+
+        Uses the seeded RNG so runs are repeatable. With no loss configured
+        it doesn't draw from the RNG at all, so seeded runs are unchanged.
+        """
+        if self.telemetry_loss_pct <= 0.0:
+            return False
+        with self._lock:
+            return self._rng.random() * 100.0 < self.telemetry_loss_pct
+
     def _send_state(self):
         if not (self.link_up and self.sdk_mode and self.client_ip and self._out_sock):
+            return
+        if self._state_packet_lost():
+            self.packets_dropped += 1
             return
         try:
             self._out_sock.sendto(self.telemetry_string().encode("utf-8"),

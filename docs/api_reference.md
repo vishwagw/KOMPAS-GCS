@@ -398,8 +398,8 @@ A Tello-SDK-style fake drone (UDP text commands and state lines, the protocol `D
 
 ##### SimulatedDrone(...) -> SimulatedDrone
 Constructor options: `start_battery`, `bind_host`, `command_port`, `state_port`, `video_port`,
-`telemetry_rate_hz`, `video_enabled`, `video_fps`, `battery_drain_per_min`, `command_watchdog_s` and
-`time_scale`.
+`telemetry_rate_hz`, `video_enabled`, `video_fps`, `battery_drain_per_min`, `command_watchdog_s`,
+`time_scale`, `seed`, `telemetry_loss_pct` and `command_latency_ms`.
 
 ##### start() -> SimulatedDrone
 Start the listener threads and return the drone, so it can be chained.
@@ -412,6 +412,9 @@ Stop the threads and close the sockets.
   commands are dropped and no telemetry is sent. This is what the GUI's **Cut link** button calls.
 - `set_battery(percent: float)`: jump the battery to a level, as the **Battery 15%** button does.
 - `drop_commands`: set to `True` for a one-way link: telemetry keeps flowing but commands don't arrive.
+- `telemetry_loss_pct` / `command_latency_ms`: rehearse a flaky link rather than a dead one. The first
+  silently drops that % of state packets (drawn from the seeded RNG, so runs repeat; `packets_dropped`
+  counts them), the second waits that many milliseconds before handling each command.
 
 ## Utility Functions
 

@@ -110,6 +110,16 @@ class TestConfiguration(unittest.TestCase):
         errors = self.config.validate_config()
         self.assertEqual(len(errors), 0)  # Should have no errors with defaults
 
+    def test_flaky_link_settings(self):
+        """Simulator packet loss and latency default to 0 and are range-checked"""
+        self.assertEqual(self.config.get('simulator.telemetry_loss_pct'), 0)
+        self.assertEqual(self.config.get('simulator.command_latency_ms'), 0)
+        self.config.set('simulator.telemetry_loss_pct', 120)
+        self.config.set('simulator.command_latency_ms', -1)
+        errors = self.config.validate_config()
+        self.assertTrue(any('simulator.telemetry_loss_pct' in e for e in errors))
+        self.assertTrue(any('simulator.command_latency_ms' in e for e in errors))
+
 class TestDroneConnection(unittest.TestCase):
     """Test the connection object without touching the network"""
 
