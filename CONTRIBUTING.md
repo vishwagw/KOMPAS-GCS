@@ -26,6 +26,12 @@ pip install ruff && ruff check .   # lint; CI runs the same check
 python main.py --sim       # try your change in the simulator
 ```
 
+On Linux without a desktop, run the tests under a virtual display:
+
+```bash
+xvfb-run -a python -m pytest
+```
+
 ## Pull requests
 
 1. Fork the repo and create a branch from `main`.
