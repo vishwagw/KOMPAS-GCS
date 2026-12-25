@@ -101,6 +101,7 @@ video:
   frame_rate: 30                   # Target frame rate (FPS)
   video_codec: "mp4v"              # Video codec for recording
   auto_start_stream: false         # Auto-start video when connecting
+  no_signal_timeout_s: 1.0         # Seconds without frames before "NO VIDEO SIGNAL"
   recording_directory: "recordings" # Directory for video recordings
 
 # HUD Configuration

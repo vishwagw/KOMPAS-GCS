@@ -16,6 +16,67 @@ from typing import Optional, Dict, Any
 
 from communication.video_stream import VideoStream, HUDOverlay
 
+# How often the stale-frame banner refreshes so its elapsed time advances.
+NO_SIGNAL_BANNER_INTERVAL_S = 0.5
+
+
+def is_feed_stale(last_frame_time: Optional[float], now: float, timeout: float) -> bool:
+    """Return True when no frame has arrived within ``timeout`` seconds.
+
+    A missing timestamp (``None`` or ``0``) means no frame has arrived yet,
+    which is stale until the first frame is received.
+    """
+    if last_frame_time is None or last_frame_time <= 0:
+        return True
+    return (now - last_frame_time) > timeout
+
+
+def draw_no_signal_banner(frame: np.ndarray, elapsed_seconds: float) -> np.ndarray:
+    """Return a dimmed copy of ``frame`` with a NO VIDEO SIGNAL banner.
+
+    The input frame is left untouched so callers can still record or reuse it.
+    """
+    out = frame.copy()
+    gray = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)
+    out = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+    out = cv2.convertScaleAbs(out, alpha=0.45)
+
+    height, width = out.shape[:2]
+    margin = max(4, min(width, height) // 20)
+    banner_width = max(1, width - 2 * margin)
+    banner_height = max(1, min(height - 2 * margin, 140))
+    x1 = max(0, (width - banner_width) // 2)
+    y1 = max(0, (height - banner_height) // 2)
+    x2 = min(width - 1, x1 + banner_width)
+    y2 = min(height - 1, y1 + banner_height)
+
+    cv2.rectangle(out, (x1, y1), (x2, y2), (0, 0, 0), -1)
+    cv2.rectangle(out, (x1, y1), (x2, y2), (0, 0, 255), 2)
+
+    title = "NO VIDEO SIGNAL"
+    subtitle = f"No frames for {max(0.0, elapsed_seconds):.1f} s"
+    title_scale = max(0.35, min(1.0, width / 640.0))
+    subtitle_scale = max(0.3, title_scale * 0.65)
+    title_thickness = max(1, int(round(title_scale * 2)))
+    subtitle_thickness = max(1, int(round(subtitle_scale * 2)))
+
+    (title_w, title_h), _ = cv2.getTextSize(
+        title, cv2.FONT_HERSHEY_SIMPLEX, title_scale, title_thickness)
+    (sub_w, sub_h), _ = cv2.getTextSize(
+        subtitle, cv2.FONT_HERSHEY_SIMPLEX, subtitle_scale, subtitle_thickness)
+    gap = 8
+    total_h = title_h + gap + sub_h
+    text_top = y1 + max(0, (banner_height - total_h) // 2)
+    title_x = max(x1 + 2, (width - title_w) // 2)
+    sub_x = max(x1 + 2, (width - sub_w) // 2)
+    cv2.putText(out, title, (title_x, text_top + title_h),
+                cv2.FONT_HERSHEY_SIMPLEX, title_scale, (0, 0, 255), title_thickness)
+    sub_y = min(text_top + title_h + gap + sub_h, y2 - 2)
+    cv2.putText(out, subtitle, (sub_x, sub_y),
+                cv2.FONT_HERSHEY_SIMPLEX, subtitle_scale, (255, 255, 255), subtitle_thickness)
+    return out
+
+
 class VideoWindow:
     """Video display window with HUD overlay"""
     
@@ -66,6 +127,14 @@ class VideoWindow:
         self.frames_displayed = 0
         self.last_fps_update = time.time()
         self.display_fps = 0
+
+        # Feed staleness state
+        video_cfg = self.config.get('video') or {}
+        self.no_signal_timeout_s = float(video_cfg.get('no_signal_timeout_s', 1.0))
+        self._stream_started_at = time.time()
+        self._last_good_frame: Optional[np.ndarray] = None
+        self._no_signal_active = False
+        self._last_no_signal_draw = 0.0
         
     def create_video_window(self):
         """Create video display window"""
@@ -218,6 +287,13 @@ class VideoWindow:
                 
                 # Start display thread
                 self.display_active = True
+                self._no_signal_active = False
+                self._stream_started_at = time.time()
+                self._last_good_frame = None
+                self._last_no_signal_draw = 0.0
+                self.display_fps = 0
+                self.frames_displayed = 0
+                self.last_fps_update = self._stream_started_at
                 self.display_thread = threading.Thread(target=self._display_loop, daemon=True)
                 self.display_thread.start()
                 
@@ -255,6 +331,9 @@ class VideoWindow:
         self.snapshot_btn.config(state='disabled')
         self.status_var.set("Video: Stopped")
         self.fps_var.set("FPS: 0")
+        self._no_signal_active = False
+        self._last_good_frame = None
+        self.display_fps = 0
         
         # Clear video display
         if self.video_label:
@@ -268,31 +347,19 @@ class VideoWindow:
         while self.display_active:
             try:
                 if self.video_stream and self.video_stream.is_streaming:
-                    frame = self.video_stream.get_latest_frame()
-                    
-                    if frame is not None:
-                        # Apply HUD overlay
-                        hud_frame = self.hud_overlay.apply_hud(frame, 
-                                                             self.latest_telemetry,
-                                                             self.latest_flight_status)
-                        
-                        # Update display
-                        self.update_video_display(hud_frame)
-                        
-                        # Record if active
-                        if self.is_recording and self.video_writer:
-                            self.video_writer.write(hud_frame)
-                        
-                        # Update statistics
-                        self.frames_displayed += 1
-                        current_time = time.time()
-                        if current_time - self.last_fps_update >= 1.0:
-                            self.display_fps = self.frames_displayed / (current_time - self.last_fps_update)
-                            self.frames_displayed = 0
-                            self.last_fps_update = current_time
-                            
-                            # Update GUI
-                            self.video_window.after(0, self._update_status)
+                    now = time.time()
+                    last_frame_time = float(
+                        getattr(self.video_stream, 'last_frame_time', 0) or 0)
+                    # Wait for the first frame for the timeout after starting,
+                    # rather than treating the previous session's frame as stale.
+                    last_frame_time = max(last_frame_time, self._stream_started_at)
+
+                    if is_feed_stale(last_frame_time, now, self.no_signal_timeout_s):
+                        self._display_no_signal(now, now - last_frame_time)
+                    else:
+                        frame = self.video_stream.get_latest_frame()
+                        if frame is not None:
+                            self._display_fresh_frame(frame, now)
                 
                 time.sleep(1/30)  # Target 30 FPS display
                 
@@ -303,6 +370,64 @@ class VideoWindow:
             except Exception as e:
                 self.logger.error(f"Display loop error: {e}")
                 time.sleep(0.1)
+
+    def _schedule_status_update(self):
+        """Ask Tk to refresh the status row on its main thread."""
+        if self.video_window is None:
+            return
+        try:
+            self.video_window.after(0, self._update_status)
+        except (RuntimeError, tk.TclError):
+            self.display_active = False
+
+    def _display_fresh_frame(self, frame: np.ndarray, now: float):
+        """Draw a live frame, clearing any stale-feed banner."""
+        if self._no_signal_active:
+            self._no_signal_active = False
+            self.frames_displayed = 0
+            self.last_fps_update = now
+            self._schedule_status_update()
+
+        # Apply HUD overlay
+        hud_frame = self.hud_overlay.apply_hud(frame,
+                                               self.latest_telemetry,
+                                               self.latest_flight_status)
+        self._last_good_frame = hud_frame
+
+        # Update display
+        self.update_video_display(hud_frame)
+
+        # Record if active
+        if self.is_recording and self.video_writer:
+            self.video_writer.write(hud_frame)
+
+        # Update statistics
+        self.frames_displayed += 1
+        if now - self.last_fps_update >= 1.0:
+            self.display_fps = self.frames_displayed / (now - self.last_fps_update)
+            self.frames_displayed = 0
+            self.last_fps_update = now
+            self._schedule_status_update()
+
+    def _display_no_signal(self, now: float, elapsed: float):
+        """Show the stale-feed banner and report zero FPS."""
+        if not self._no_signal_active:
+            self._no_signal_active = True
+            self.display_fps = 0
+            self.frames_displayed = 0
+            self.last_fps_update = now
+            self._last_no_signal_draw = 0.0
+            self.logger.warning("Video: no signal (no frame for %.1f s)", elapsed)
+            self._schedule_status_update()
+
+        if (self._last_no_signal_draw == 0.0 or
+                now - self._last_no_signal_draw >= NO_SIGNAL_BANNER_INTERVAL_S):
+            self._last_no_signal_draw = now
+            base = self._last_good_frame
+            if base is None:
+                base = np.zeros((self.display_height, self.display_width, 3),
+                                dtype=np.uint8)
+            self.update_video_display(draw_no_signal_banner(base, elapsed))
     
     def update_video_display(self, frame: np.ndarray):
         """Update video display with new frame"""
@@ -334,6 +459,10 @@ class VideoWindow:
     def _update_status(self):
         """Update status display"""
         if self.video_stream:
+            if self._no_signal_active:
+                self.status_var.set("Video: no signal")
+                self.fps_var.set("FPS: 0")
+                return
             stats = self.video_stream.get_stream_stats()
             self.status_var.set(f"Video: {'Active' if stats['is_streaming'] else 'Stopped'}")
             self.fps_var.set(f"FPS: {self.display_fps:.1f}")

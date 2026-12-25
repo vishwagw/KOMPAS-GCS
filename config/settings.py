@@ -64,6 +64,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "frame_rate": 30,
         "video_codec": "mp4v",
         "auto_start_stream": False,
+        "no_signal_timeout_s": 1.0,   # seconds without a frame before "NO VIDEO SIGNAL"
         "recording_directory": "recordings",
     },
     "hud": {
@@ -270,6 +271,7 @@ class ConfigManager:
         number("video.resolution_width", 160, 4096, integer=True)
         number("video.resolution_height", 120, 4096, integer=True)
         number("video.frame_rate", 1, 120, integer=True)
+        number("video.no_signal_timeout_s", 0.1, 60)
         codec = self.get("video.video_codec")
         if not (isinstance(codec, str) and len(codec) == 4):
             errors.append(f"video.video_codec must be a 4-character FourCC, got {codec!r}")
