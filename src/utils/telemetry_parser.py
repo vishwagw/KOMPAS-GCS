@@ -39,8 +39,28 @@ class TelemetryParser:
         'temph': ('temperature', int),   # report the hotter sensor
     }
 
+    # Conservative physical bounds for fields that drive the HUD and safety
+    # checks. Keep these together so they can be adjusted for other aircraft.
+    _RANGES = {
+        'bat': (0, 100),
+        'h': (-1000, 10000),
+        'vgx': (-1000, 1000),
+        'vgy': (-1000, 1000),
+        'vgz': (-1000, 1000),
+        'pitch': (-180, 180),
+        'roll': (-180, 180),
+        'yaw': (-180, 360),
+        'tof': (0, 10000),
+        'time': (0, None),
+        'temp': (-40, 150),
+        'templ': (-40, 150),
+        'temph': (-40, 150),
+    }
+    _WARNING_INTERVAL_SECONDS = 5.0
+
     def __init__(self):
         self.logger = logging.getLogger(__name__)
+        self._last_range_warning = {}
 
     def parse(self, telemetry_string: str) -> Dict[str, Any]:
         """
@@ -56,11 +76,26 @@ class TelemetryParser:
 
         try:
             for key, value in self._TOKEN.findall(telemetry_string):
-                field = self._FIELDS.get(key.lower())
+                key = key.lower()
+                field = self._FIELDS.get(key)
                 if field is None:
                     continue
+                numeric = float(value)
+                bounds = self._RANGES.get(key)
+                if bounds is not None:
+                    lower, upper = bounds
+                    if ((lower is not None and numeric < lower)
+                            or (upper is not None and numeric > upper)):
+                        now = time.monotonic()
+                        if now - self._last_range_warning.get(key, float('-inf')) >= self._WARNING_INTERVAL_SECONDS:
+                            self.logger.warning(
+                                "Ignoring out-of-range telemetry field %s: %s (expected %s..%s)",
+                                key, value, lower, upper,
+                            )
+                            self._last_range_warning[key] = now
+                        continue
                 name, cast = field
-                parsed_data[name] = cast(float(value))
+                parsed_data[name] = cast(numeric)
 
             if 'speed_x' in parsed_data and 'speed_y' in parsed_data:
                 total_speed = (parsed_data['speed_x'] ** 2 + parsed_data['speed_y'] ** 2) ** 0.5

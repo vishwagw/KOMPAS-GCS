@@ -89,6 +89,59 @@ class TestTelemetryParser(unittest.TestCase):
         alerts = self.parser.get_critical_alerts(parsed_data)
         self.assertTrue(any('HIGH TEMPERATURE' in alert for alert in alerts))
 
+    def test_out_of_range_values_are_dropped_but_valid_edges_are_kept(self):
+        parsed = self.parser.parse(
+            "bat:250 pitch:999 roll:-181 yaw:361 temp:900 templ:-41 "
+            "h:10001 tof:-1 vgx:1001 time:-1"
+        )
+        self.assertNotIn('battery', parsed)
+        self.assertNotIn('pitch', parsed)
+        self.assertNotIn('roll', parsed)
+        self.assertNotIn('yaw', parsed)
+        self.assertNotIn('temperature', parsed)
+        self.assertNotIn('temperature_low', parsed)
+        self.assertNotIn('altitude', parsed)
+        self.assertNotIn('time_of_flight', parsed)
+        self.assertNotIn('speed_x', parsed)
+        self.assertNotIn('motor_time', parsed)
+
+        edge_values = self.parser.parse(
+            "bat:0 h:-5 pitch:-180 roll:180 yaw:359 temp:-40 temph:150 "
+            "tof:10000 vgx:-1000 vgy:1000 time:0"
+        )
+        self.assertEqual(edge_values['battery'], 0)
+        self.assertEqual(edge_values['altitude'], -5)
+        self.assertEqual(edge_values['pitch'], -180)
+        self.assertEqual(edge_values['roll'], 180)
+        self.assertEqual(edge_values['yaw'], 359)
+        self.assertEqual(edge_values['temperature'], 150)
+        self.assertEqual(edge_values['time_of_flight'], 10000)
+        self.assertEqual(edge_values['speed_x'], -1000)
+        self.assertEqual(edge_values['speed_y'], 1000)
+        self.assertEqual(edge_values['motor_time'], 0)
+
+        upper_edges = self.parser.parse("bat:100 h:10000 tof:0")
+        self.assertEqual(upper_edges['battery'], 100)
+        self.assertEqual(upper_edges['altitude'], 10000)
+        self.assertEqual(upper_edges['time_of_flight'], 0)
+
+    def test_out_of_range_warnings_are_rate_limited_per_field(self):
+        with self.assertLogs('utils.telemetry_parser', level='WARNING') as captured:
+            self.parser.parse('bat:250')
+            self.parser.parse('bat:-5')
+            self.parser.parse('pitch:999')
+        self.assertEqual(len(captured.records), 2)
+        self.assertIn('bat', captured.records[0].getMessage())
+        self.assertIn('pitch', captured.records[1].getMessage())
+
+    def test_out_of_range_battery_does_not_replace_last_good_controller_value(self):
+        from control.drone_controller import DroneController
+
+        controller = DroneController(connection=None)
+        controller.current_battery = 85
+        controller.update_from_telemetry(self.parser.parse('bat:250'))
+        self.assertEqual(controller.current_battery, 85)
+
 class TestConfiguration(unittest.TestCase):
     """Test configuration management"""
     
