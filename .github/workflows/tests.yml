@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+          python-version: "3.12"
       - name: Lint with ruff
         # Keep this version in sync with .pre-commit-config.yaml.
         run: pip install "ruff==0.17.8" && ruff check .
