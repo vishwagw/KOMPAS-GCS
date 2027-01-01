@@ -416,10 +416,14 @@ class DroneControllerGUI:
             # monitor's job.
             self._set_preflight_idle("Airborne - checks resume after landing", bg="#1565c0")
             return
+        if self._takeoff_pending:
+            # is_flying is only set once the takeoff command returns, so the
+            # climb would fail "On the ground". takeoff_drone() runs its own check.
+            self._set_preflight_idle("Takeoff in progress - checks resume after landing", bg="#1565c0")
+            return
         report = self.preflight.run()
         self._show_preflight(report)
-        if not self._takeoff_pending:
-            takeoff_btn.config(state='normal' if report.cleared else 'disabled')
+        takeoff_btn.config(state='normal' if report.cleared else 'disabled')
 
     def create_control_section(self, parent):
         """Create flight control section"""

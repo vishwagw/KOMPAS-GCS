@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Show "Takeoff in progress" in the pre-flight checklist while the drone climbs, instead of a red "TAKEOFF BLOCKED" (#69).
 - Drop out-of-range telemetry sensor values instead of overwriting live readings (#62).
 - Ignore held-key movement repeats while a movement command is already pending (#53).
 - Apply configured `default_move_distance`, `default_speed`, and `default_rotation_degrees` to flight controls (#52).
