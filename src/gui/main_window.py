@@ -69,6 +69,7 @@ class DroneControllerGUI:
         self._shutdown_logger_done = False
         self._shutdown_connection_done = False
         self._shutdown_safety_done = False
+        self._shutdown_video_done = False
 
     def on_closing(self):
         """Handle window close button click. A flying drone is landed first."""
@@ -133,9 +134,27 @@ class DroneControllerGUI:
         need_logger_shutdown = self.telemetry_logger and not self._shutdown_logger_done
         need_connection_disconnect = self.connection and not self._shutdown_connection_done
         need_safety_stop = self.safety and not self._shutdown_safety_done
+        # The camera window may already have been closed with its own X button.
+        need_video_close = (self.video_window is not None
+                            and self.video_window.video_window is not None
+                            and not self._shutdown_video_done)
 
-        if not (need_logger_shutdown or need_connection_disconnect or need_safety_stop):
+        if not (need_logger_shutdown or need_connection_disconnect or need_safety_stop or need_video_close):
             return  # Everything already done
+
+        # Close the camera window first: it finalizes an in-progress video
+        # recording. Destroying the root without this leaves an unplayable
+        # MP4 (the moov atom is only written on release).
+        if need_video_close:
+            try:
+                self.video_window.close_video_window()
+                self._shutdown_video_done = True
+            except Exception as e:
+                self.logger.error(f"Error closing video window during shutdown: {e}")
+        else:
+            # No camera window to close; mark the step done so the overall
+            # shutdown can complete.
+            self._shutdown_video_done = True
 
         # Stop logging (retry if previously failed)
         if need_logger_shutdown:
@@ -163,7 +182,8 @@ class DroneControllerGUI:
 
         # If all operations succeeded, mark overall shutdown complete
         # to prevent re-running on window-close + finally double-call
-        if self._shutdown_logger_done and self._shutdown_connection_done and self._shutdown_safety_done:
+        if (self._shutdown_logger_done and self._shutdown_connection_done
+                and self._shutdown_safety_done and self._shutdown_video_done):
             self._shutdown_complete = True
 
     def setup_gui(self):
